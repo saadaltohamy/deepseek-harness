@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { MessageId } from '@deepseek-ai/dsh-llm'
+import { ReasoningEffortId } from '@deepseek-ai/dsh-llm'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import { foldSubagentDescriptor } from '@deepseek-ai/dsh-subagent'
 import type { ContinuableStart } from '@deepseek-ai/dsh-subagent'
@@ -308,7 +309,7 @@ export class TeamRoster {
               agentOptions: {
                 ...modelProvider === undefined ? {} : { provider: modelProvider },
                 ...model === undefined ? {} : { model },
-                ...reasoningEffort === undefined ? {} : { reasoningEffort },
+                ...reasoningEffort === undefined ? {} : { reasoningEffort: ReasoningEffortId(reasoningEffort) },
               },
             },
         },
