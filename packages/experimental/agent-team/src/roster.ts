@@ -133,12 +133,16 @@ export class TeamRoster {
       name: 'lead',
       role: 'lead',
       status: root.status,
+      ...root.options.provider === undefined ? {} : { modelProvider: root.options.provider },
       ...root.options.model === undefined ? {} : { model: root.options.model },
+      ...root.options.reasoningEffort === undefined ? {} : { reasoningEffort: root.options.reasoningEffort },
       diagnostics: [],
     }]
     for (const member of state.members.values()) {
       const live = this.ctx.agents.get(member.id)
-      const model = live?.options.model ?? root.options.model
+      const model = live?.options.model ?? member.model
+      const modelProvider = live?.options.provider ?? member.modelProvider
+      const reasoningEffort = live?.options.reasoningEffort ?? member.reasoningEffort
       result.push({
         id: member.id,
         name: member.name,
@@ -150,8 +154,10 @@ export class TeamRoster {
             : live?.status ?? 'inactive',
         description: member.description,
         provider: member.provider,
+        ...modelProvider === undefined ? {} : { modelProvider },
         context: member.context,
         ...model === undefined ? {} : { model },
+        ...reasoningEffort === undefined ? {} : { reasoningEffort },
         diagnostics: member.error === undefined ? [] : [member.error],
       })
     }
@@ -254,12 +260,24 @@ export class TeamRoster {
     const root = membership.root
     const name = this.memberName(request.name)
     const description = requiredText(request.description, 'description', 200)
+    const modelProvider = request.agentOptions?.provider === undefined
+      ? root.options.provider
+      : requiredText(request.agentOptions.provider, 'model provider', 200)
+    const model = request.agentOptions?.model === undefined
+      ? root.options.model
+      : requiredText(request.agentOptions.model, 'model', 200)
+    const reasoningEffort = request.agentOptions?.reasoningEffort === undefined
+      ? root.options.reasoningEffort
+      : requiredText(request.agentOptions.reasoningEffort, 'reasoning effort', 100)
     const childId = SessionId(randomUUID())
     const member: TeamMemberSnapshot = {
       id: childId,
       name,
       description,
       provider: requiredText(request.provider, 'provider', 200),
+      ...modelProvider === undefined ? {} : { modelProvider },
+      ...model === undefined ? {} : { model },
+      ...reasoningEffort === undefined ? {} : { reasoningEffort },
       context: request.context,
       phase: 'provisioning',
     }
@@ -284,6 +302,15 @@ export class TeamRoster {
         request: {
           prompt: request.prompt,
           parent: root,
+          ...modelProvider === undefined && model === undefined && reasoningEffort === undefined
+            ? {}
+            : {
+              agentOptions: {
+                ...modelProvider === undefined ? {} : { provider: modelProvider },
+                ...model === undefined ? {} : { model },
+                ...reasoningEffort === undefined ? {} : { reasoningEffort },
+              },
+            },
         },
         signal,
       })
@@ -403,6 +430,8 @@ export class TeamRoster {
         if (loaded.meta.parentSession === root.id
           && descriptor?.mode === 'continuable'
           && descriptor.provider === member.provider
+          && (member.modelProvider === undefined || descriptor.agentProvider === member.modelProvider)
+          && (member.model === undefined || descriptor.agentModel === member.model)
           && acceptedInitialPrompt) {
           phase = 'active'
         } else {
@@ -433,6 +462,9 @@ export class TeamRoster {
   /** Build one runtime member row after successful creation. */
   private memberView(member: TeamMemberSnapshot & { readonly phase: 'active' }): TeamMemberView {
     const live = this.ctx.agents.get(member.id)
+    const model = live?.options.model ?? member.model
+    const modelProvider = live?.options.provider ?? member.modelProvider
+    const reasoningEffort = live?.options.reasoningEffort ?? member.reasoningEffort
     return {
       id: member.id,
       name: member.name,
@@ -440,8 +472,10 @@ export class TeamRoster {
       status: live?.status ?? 'inactive',
       description: member.description,
       provider: member.provider,
+      ...modelProvider === undefined ? {} : { modelProvider },
       context: member.context,
-      ...live?.options.model === undefined ? {} : { model: live.options.model },
+      ...model === undefined ? {} : { model },
+      ...reasoningEffort === undefined ? {} : { reasoningEffort },
       diagnostics: [],
     }
   }

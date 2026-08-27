@@ -1,5 +1,6 @@
 /** Public Agent Teams identities, durable records, and service request values. */
 
+import type { AgentOptions } from '@deepseek-ai/dsh-agent'
 import type { Branded } from '@deepseek-ai/dsh-brand'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import type { SessionId } from '@deepseek-ai/dsh-session'
@@ -49,6 +50,12 @@ export interface TeamMemberSnapshot {
   readonly name: string
   readonly description: string
   readonly provider: string
+  /** Resolved model provider retained for teammate recovery. */
+  readonly modelProvider?: string
+  /** Resolved model retained for teammate recovery. */
+  readonly model?: string
+  /** Resolved reasoning effort retained for the teammate's initial request and recovery. */
+  readonly reasoningEffort?: string
   readonly context: 'fresh' | 'fork'
   readonly phase: TeamMemberPhase
   readonly error?: string
@@ -62,8 +69,10 @@ export interface TeamMemberView {
   readonly status: 'running' | 'idle' | 'inactive' | 'provisioning' | 'failed'
   readonly description?: string
   readonly provider?: string
+  readonly modelProvider?: string
   readonly context?: 'fresh' | 'fork'
   readonly model?: string
+  readonly reasoningEffort?: string
   readonly diagnostics: string[]
 }
 
@@ -142,6 +151,8 @@ export interface SpawnTeammateRequest {
   readonly prompt: ContentBlock[]
   readonly context: 'fresh' | 'fork'
   readonly provider: string
+  /** Optional model route persisted with this child instead of inheriting the Lead route. */
+  readonly agentOptions?: Pick<AgentOptions, 'provider' | 'model' | 'reasoningEffort'>
   readonly signal: AbortSignal
 }
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import LlmRuntime, { createUserMessage, CallId, LlmError, StreamChunk  } from '@deepseek-ai/dsh-llm'
+import LlmRuntime, { createUserMessage, CallId, LlmError, ReasoningEffortId, StreamChunk  } from '@deepseek-ai/dsh-llm'
 import SessionStore, { SessionId, TurnEndReason } from '@deepseek-ai/dsh-session'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime, { defineContentToolFixture } from '@deepseek-ai/dsh-tools'
@@ -75,6 +75,26 @@ describe('agent loop', () => {
     await waitForIdle(ctx, agent)
 
     expect(adapter.requests[0]?.maxTokens).toBe(256)
+  })
+
+  it('seeds AgentOptions.reasoningEffort into the first model request', async () => {
+    const reasoning = {
+      efforts: [
+        { id: ReasoningEffortId('off'), name: 'Off' },
+        { id: ReasoningEffortId('medium'), name: 'Medium' },
+      ],
+    }
+    const adapter = new MockAdapter([textResponse('reasoned')], reasoning)
+    const ctx = await harness(adapter)
+    const agent = ctx.agentLoop.create(
+      SessionId('initial-reasoning-effort'),
+      { provider: 'mock', model: 'mock', reasoningEffort: ReasoningEffortId('medium') },
+    )
+
+    send(agent, 'use the configured reasoning level')
+    await waitForIdle(ctx, agent)
+
+    expect(adapter.requests[0]?.reasoningEffort).toBe(ReasoningEffortId('medium'))
   })
 
   it('cancels queued wakeup work together with an active maintenance task', async () => {

@@ -6,7 +6,7 @@ import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
-import { createUserMessage } from '@deepseek-ai/dsh-llm'
+import { createUserMessage, ReasoningEffortId } from '@deepseek-ai/dsh-llm'
 import { SessionId, type Session } from '@deepseek-ai/dsh-session'
 import JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import SubagentService from '@deepseek-ai/dsh-subagent'
@@ -42,6 +42,7 @@ function durable(agent: Agent): {
 async function setup(
   script: ConstructorParameters<typeof MockAdapter>[0],
   config: ConstructorParameters<typeof TeamService>[1] = {},
+  reasoning?: ConstructorParameters<typeof MockAdapter>[1],
 ) {
   const ctx = new Context()
   await mountAgentLoopTestDependencies(ctx)
@@ -53,7 +54,7 @@ async function setup(
   await ctx.plugin(SubagentSpawn, { providerName: 'spawn' })
   await ctx.plugin(SubagentFork, { providerName: 'fork' })
   const teamFiber = await ctx.plugin(TeamService, config)
-  const adapter = new MockAdapter(script)
+  const adapter = new MockAdapter(script, reasoning)
   ctx.llm.registerAdapter(['mock'], adapter)
   const lead = ctx.agentLoop.create(SessionId('lead'), { provider: 'mock', model: 'mock' })
   return { ctx, lead, adapter, storageRoot, teamFiber }
@@ -92,7 +93,7 @@ function spawn(
   ctx: Context,
   lead: Agent,
   name: string,
-  options: { context?: 'fresh' | 'fork'; provider?: string } = {},
+  options: { context?: 'fresh' | 'fork'; provider?: string; agentOptions?: { provider?: string; model?: string; reasoningEffort?: ReturnType<typeof ReasoningEffortId> } } = {},
 ) {
   const context = options.context ?? 'fresh'
   return ctx.agentTeams.spawnTeammate(lead, {
@@ -101,6 +102,7 @@ function spawn(
     prompt: content(`${name} initial`),
     context,
     provider: options.provider ?? (context === 'fork' ? 'fork' : 'spawn'),
+    ...options.agentOptions === undefined ? {} : { agentOptions: options.agentOptions },
     signal: SIGNAL,
   })
 }
@@ -194,6 +196,34 @@ describe('Team identity and provisioning', () => {
     ])
     await expect(spawn(ctx, lead, 'third-worker')).rejects.toMatchObject({ code: 'TEAM_MEMBER_LIMIT' })
     await expect(spawn(ctx, lead, 'fresh-worker')).rejects.toMatchObject({ code: 'TEAM_MEMBER_NAME_TAKEN' })
+  })
+
+  it('persists and dispatches a teammate model route with its reasoning effort', async () => {
+    const reasoning = {
+      efforts: [
+        { id: ReasoningEffortId('off'), name: 'Off' },
+        { id: ReasoningEffortId('medium'), name: 'Medium' },
+      ],
+    }
+    const { ctx, lead, adapter } = await setup([textResponse('review complete')], {}, reasoning)
+
+    const started = await spawn(ctx, lead, 'reviewer', {
+      agentOptions: { provider: 'mock', model: 'review-model', reasoningEffort: ReasoningEffortId('medium') },
+    })
+    await waitNoAgent(ctx, started.member.id)
+
+    expect(ctx.agentTeams.listMembers(lead)[1]).toMatchObject({
+      name: 'reviewer',
+      modelProvider: 'mock',
+      model: 'review-model',
+      reasoningEffort: 'medium',
+    })
+    expect(durable(lead).members[0]).toMatchObject({
+      modelProvider: 'mock',
+      model: 'review-model',
+      reasoningEffort: 'medium',
+    })
+    expect(adapter.requests[0]?.reasoningEffort).toBe(ReasoningEffortId('medium'))
   })
 
   it('flushes the accepted child prompt before committing the active roster edge', async () => {

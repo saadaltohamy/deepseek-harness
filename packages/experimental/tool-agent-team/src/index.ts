@@ -54,6 +54,7 @@ const MEMBER_VIEW_SCHEMA = {
     status: { type: 'string', required: true, enum: ['running', 'idle', 'inactive', 'provisioning', 'failed'] },
     description: { type: 'string' },
     provider: { type: 'string' },
+    modelProvider: { type: 'string' },
     context: { type: 'string', enum: ['fresh', 'fork'] },
     model: { type: 'string' },
     diagnostics: { type: 'array', required: true, items: { type: 'string' } },
@@ -182,6 +183,8 @@ function install(agent: Agent, ctx: Context, config: Required<Config>): () => vo
           enum: ['fresh', 'fork'],
           description: 'fresh starts without Lead history; fork inherits completed Lead turns. Defaults to fresh.',
         },
+        model: { type: 'string', description: 'Optional child model id. Defaults to the Lead model.' },
+        modelProvider: { type: 'string', description: 'Optional provider for model. Defaults to the Lead provider.' },
       },
       output: jsonOutput(SPAWN_VALUE_SCHEMA),
       async execute(args, exec) {
@@ -193,6 +196,14 @@ function install(agent: Agent, ctx: Context, config: Required<Config>): () => vo
           prompt: [{ type: 'text', text: args.prompt }],
           context,
           provider: context === 'fork' ? config.forkProvider : config.freshProvider,
+          ...args.model === undefined && args.modelProvider === undefined
+            ? {}
+            : {
+              agentOptions: {
+                ...args.modelProvider === undefined ? {} : { provider: args.modelProvider },
+                ...args.model === undefined ? {} : { model: args.model },
+              },
+            },
           signal: exec.signal,
         })
       },

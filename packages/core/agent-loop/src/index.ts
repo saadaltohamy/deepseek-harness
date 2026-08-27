@@ -121,7 +121,6 @@ async function raceAbortCall<T>(
   try {
     return await raceAbort(pending, signal, id)
   } catch (error: unknown) {
-    // oxlint-disable-next-line typescript/no-unnecessary-condition -- the signal can abort while the operation is awaited.
     if (signal.aborted && releaseAbandoned !== undefined) {
       void pending.then(releaseAbandoned, () => undefined)
     }
@@ -140,6 +139,10 @@ function resolveMaxParallelToolCalls(value: number | undefined): number {
 
 /** Reject an output-token cap that cannot be represented exactly on the request wire. */
 function assertAgentOptions(options: AgentOptions): void {
+  if (options.reasoningEffort !== undefined
+    && (typeof options.reasoningEffort !== 'string' || options.reasoningEffort.length === 0)) {
+    throw new TypeError('agent reasoningEffort must be a non-empty string')
+  }
   if (options.maxTokens !== undefined
     && (!Number.isSafeInteger(options.maxTokens) || options.maxTokens <= 0)) {
     throw new TypeError('agent maxTokens must be a positive safe integer')

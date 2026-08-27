@@ -69,6 +69,9 @@ const teamMemberSnapshotSchema = z.object({
   name: z.string(),
   description: z.string(),
   provider: z.string(),
+  modelProvider: z.string().optional(),
+  model: z.string().optional(),
+  reasoningEffort: z.string().optional(),
   context: z.enum(['fresh', 'fork']),
   phase: z.enum(['provisioning', 'active', 'failed']),
   error: z.string().optional(),
@@ -227,7 +230,12 @@ export function applyTeamEvent(state: TeamFoldState, event: SessionEvent): void 
         if (member.phase !== 'provisioning') throw new Error(`teammate "${member.name}" must begin provisioning`)
         state.memberIdsByName.set(member.name, member.id)
       } else {
-        if (prior.name !== member.name || prior.provider !== member.provider || prior.context !== member.context) {
+        if (prior.name !== member.name
+          || prior.provider !== member.provider
+          || prior.modelProvider !== member.modelProvider
+          || prior.model !== member.model
+          || prior.reasoningEffort !== member.reasoningEffort
+          || prior.context !== member.context) {
           throw new Error(`teammate "${member.id}" changed immutable identity fields`)
         }
         if (prior.phase !== 'provisioning' || member.phase === 'provisioning') {

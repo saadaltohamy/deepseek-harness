@@ -128,8 +128,13 @@ describe('dsh-tool-team', () => {
       name: 'tool-worker',
       description: 'exercise scoped tools',
       prompt: 'stay available',
+      modelProvider: 'mock',
+      model: 'review-model',
     })
     expect(spawned.isError).toBe(false)
+    expect(JSON.parse(text(spawned))).toMatchObject({
+      member: { modelProvider: 'mock', model: 'review-model' },
+    })
     const childId = spawnedChildId(spawned)
     const child = await waitRunning(ctx, childId)
     const childAssembly = await assembly(ctx, child)

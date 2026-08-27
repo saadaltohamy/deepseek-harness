@@ -15,11 +15,15 @@ interface TeamMemberSnapshot {
   readonly name: string
   readonly description: string
   readonly provider: string
+  readonly modelProvider?: string
+  readonly model?: string
   readonly context: 'fresh' | 'fork'
   readonly phase: TeamMemberPhase
   readonly error?: string
 }
 ```
+
+每个 member 都从 `provisioning` 开始，并恰好进入一个终态 roster phase：`active` 或 `failed`。运行时 `running`／`idle`／`inactive` status 会单独派生，绝不会改写该记录。`modelProvider` 与 `model` 保留 cold resume 使用的已解析 child route；省略请求时会在 provision 时从 Lead 解析。
 
 每个 member 都从 `provisioning` 开始，并且只到达一个终态 roster phase：`active` 或 `failed`。运行时 `running`／`idle`／`inactive` 状态单独派生，绝不会重写该记录。
 

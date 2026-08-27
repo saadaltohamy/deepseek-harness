@@ -15,13 +15,15 @@ interface TeamMemberSnapshot {
   readonly name: string
   readonly description: string
   readonly provider: string
+  readonly modelProvider?: string
+  readonly model?: string
   readonly context: 'fresh' | 'fork'
   readonly phase: TeamMemberPhase
   readonly error?: string
 }
 ```
 
-Every member starts in `provisioning` and reaches exactly one terminal roster phase, `active` or `failed`. Runtime `running`/`idle`/`inactive` status is derived separately and never rewrites this record.
+Every member starts in `provisioning` and reaches exactly one terminal roster phase, `active` or `failed`. Runtime `running`/`idle`/`inactive` status is derived separately and never rewrites this record. `modelProvider` and `model` retain the resolved child route for cold resume; omitted requests resolve from the Lead during provisioning.
 
 ## Durable mailbox
 
