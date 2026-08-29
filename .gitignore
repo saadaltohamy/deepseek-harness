@@ -39,3 +39,6 @@ apps/web/dist/
 worktrees/
 .agents/worktrees/
 .typert-*/
+
+# Firecrawl scrape caches, written by the MCP tooling.
+.firecrawl/
