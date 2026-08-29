@@ -153,6 +153,14 @@ export interface SpawnTeammateRequest {
   readonly provider: string
   /** Optional model route persisted with this child instead of inheriting the Lead route. */
   readonly agentOptions?: Pick<AgentOptions, 'provider' | 'model' | 'reasoningEffort'>
+  /**
+   * Optional child tool scoping persisted with this teammate. Enforced below
+   * the prompt by the spawn provider, so a spawn carrying one is refused on a
+   * provider that cannot honor it rather than started unrestricted.
+   */
+  readonly toolFilter?: { allow?: string[]; deny?: string[] }
+  /** Optional persona section shadowing the deployment persona for this teammate only. */
+  readonly persona?: string
   readonly signal: AbortSignal
 }
 

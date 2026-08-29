@@ -24,6 +24,15 @@ import { requiredText } from './validation.ts'
 
 const MEMBER_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u
 
+/**
+ * Whether one spawn's tool filter actually withholds anything.
+ * @param filter - the optional filter carried by a spawn request.
+ * @returns true when the filter names at least one allowed or denied tool.
+ */
+function restrictsTools(filter: SpawnTeammateRequest['toolFilter']): boolean {
+  return [...filter?.allow ?? [], ...filter?.deny ?? []].length > 0
+}
+
 /** Caller identity inside one implicit Team. */
 export interface TeamMembership {
   readonly root: Agent
@@ -270,6 +279,18 @@ export class TeamRoster {
     const reasoningEffort = request.agentOptions?.reasoningEffort === undefined
       ? root.options.reasoningEffort
       : requiredText(request.agentOptions.reasoningEffort, 'reasoning effort', 100)
+    // A provider that cannot honor a tool filter does not reject one: the field
+    // is simply absent and the teammate comes up unrestricted with nothing
+    // said. Refuse here, before a durable member row exists for a restriction
+    // that would never be applied.
+    if (restrictsTools(request.toolFilter)
+      && this.ctx.subagents.getProvider(request.provider)?.capabilities.toolFilter === false) {
+      throw new TeamError(
+        `subagent provider "${request.provider}" cannot enforce a tool filter, `
+        + `so teammate "${name}" would start unrestricted`,
+        'TEAM_TOOL_FILTER_UNSUPPORTED',
+      )
+    }
     const childId = SessionId(randomUUID())
     const member: TeamMemberSnapshot = {
       id: childId,
@@ -312,6 +333,8 @@ export class TeamRoster {
                 ...reasoningEffort === undefined ? {} : { reasoningEffort: ReasoningEffortId(reasoningEffort) },
               },
             },
+          ...request.toolFilter === undefined ? {} : { toolFilter: request.toolFilter },
+          ...request.persona === undefined ? {} : { persona: request.persona },
         },
         signal,
       })

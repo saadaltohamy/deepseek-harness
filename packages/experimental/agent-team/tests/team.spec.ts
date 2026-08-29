@@ -12,7 +12,8 @@ import JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import SubagentService from '@deepseek-ai/dsh-subagent'
 import * as SubagentFork from '@deepseek-ai/dsh-subagent-fork-in-process'
 import * as SubagentSpawn from '@deepseek-ai/dsh-subagent-spawn-in-process'
-import { MockAdapter, textResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
+import { MockAdapter, textResponse, toolCallResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
+import { defineContentToolFixture } from '../../../core/tools/src/testing.ts'
 import TeamService, { foldTeam, TeamError, TeamId, TeamMessageId, TeamTaskId } from '../src/index.ts'
 import { TeamRuntimeLifecycle } from '../src/lifecycle.ts'
 import type { TeamMemberSnapshot, TeamMessageSnapshot, TeamTaskSnapshot } from '../src/index.ts'
@@ -93,7 +94,13 @@ function spawn(
   ctx: Context,
   lead: Agent,
   name: string,
-  options: { context?: 'fresh' | 'fork'; provider?: string; agentOptions?: { provider?: string; model?: string; reasoningEffort?: ReturnType<typeof ReasoningEffortId> } } = {},
+  options: {
+    context?: 'fresh' | 'fork'
+    provider?: string
+    agentOptions?: { provider?: string; model?: string; reasoningEffort?: ReturnType<typeof ReasoningEffortId> }
+    toolFilter?: { allow?: string[]; deny?: string[] }
+    persona?: string
+  } = {},
 ) {
   const context = options.context ?? 'fresh'
   return ctx.agentTeams.spawnTeammate(lead, {
@@ -103,8 +110,15 @@ function spawn(
     context,
     provider: options.provider ?? (context === 'fork' ? 'fork' : 'spawn'),
     ...options.agentOptions === undefined ? {} : { agentOptions: options.agentOptions },
+    ...options.toolFilter === undefined ? {} : { toolFilter: options.toolFilter },
+    ...options.persona === undefined ? {} : { persona: options.persona },
     signal: SIGNAL,
   })
+}
+
+/** Register one named no-op tool so a spawn's filter has real global names to bind. */
+function registerTool(ctx: Context, name: string, execute = () => Promise.resolve([{ type: 'text' as const, text: 'ran' }])) {
+  ctx.tools.register(defineContentToolFixture({ name, description: `${name} fixture`, parameters: {}, execute }))
 }
 
 async function waitNoAgent(ctx: Context, id: SessionId): Promise<void> {
@@ -536,6 +550,74 @@ describe('Team identity and provisioning', () => {
     expect(second.ctx.agentTeams.tryMembership(child.agent)).toBeUndefined()
     journal.state = state
     await child.dispose()
+  })
+
+  it('holds a teammate to its allow-listed tools and shadows its persona', async () => {
+    const { ctx, lead, adapter } = await setup([
+      // The teammate names the withheld tool anyway, then answers.
+      toolCallResponse('t1', 'withheld-tool', {}),
+      textResponse('restricted answer'),
+    ])
+    const withheld = vi.fn(() => Promise.resolve([{ type: 'text' as const, text: 'ran' }]))
+    registerTool(ctx, 'granted-tool')
+    registerTool(ctx, 'withheld-tool', withheld)
+    const children: Agent[] = []
+    ctx.on('agent/created', ({ agent }) => void children.push(agent))
+
+    const started = await spawn(ctx, lead, 'restricted-worker', {
+      toolFilter: { allow: ['granted-tool'] },
+      persona: 'You are the tersest teammate.',
+    })
+    await waitNoAgent(ctx, started.member.id)
+
+    const childRequest = adapter.requests[0]!
+    // Not advertised…
+    expect((childRequest.tools ?? []).map(tool => tool.name)).toEqual(['granted-tool'])
+    expect(childRequest.system).toContain('You are the tersest teammate.')
+    // …and the call it made anyway never reached the tool.
+    expect(withheld).not.toHaveBeenCalled()
+    const child = children.find(agent => agent.id === started.member.id)!
+    const toolResult = child.session.events.find(event => event.type === 'tool/result')!
+    expect(JSON.stringify(toolResult.data)).toContain('unknown tool')
+  })
+
+  it('sends no tool filter or persona for a spawn that carries neither', async () => {
+    const { ctx, lead, adapter } = await setup([textResponse('unrestricted answer')])
+    registerTool(ctx, 'granted-tool')
+    registerTool(ctx, 'withheld-tool')
+    const startContinuable = vi.spyOn(ctx.subagents, 'startContinuable')
+
+    const started = await spawn(ctx, lead, 'open-worker')
+    await waitNoAgent(ctx, started.member.id)
+
+    // Byte-identical to the request this spawn issued before either field existed.
+    expect(Object.keys(startContinuable.mock.calls[0]![0].request)).toEqual(['prompt', 'parent', 'agentOptions'])
+    expect((adapter.requests[0]?.tools ?? []).map(tool => tool.name)).toEqual(['granted-tool', 'withheld-tool'])
+  })
+
+  it('refuses a filtered teammate on a provider that cannot enforce the filter', async () => {
+    const { ctx, lead } = await setup([])
+    registerTool(ctx, 'granted-tool')
+    registerTool(ctx, 'withheld-tool')
+    const start = vi.fn(() => Promise.reject(new Error('must not start')))
+    const prepareContinuable = vi.fn(() => Promise.reject(new Error('must not prepare')))
+    ctx.subagents.registerProvider({
+      name: 'out-of-process',
+      capabilities: { outputSchema: false, depthLimit: false, toolFilter: false, persona: false },
+      inheritsParentContext: false,
+      start,
+      prepareContinuable,
+    })
+
+    for (const toolFilter of [{ allow: ['granted-tool'] }, { deny: ['withheld-tool'] }]) {
+      await expect(spawn(ctx, lead, 'unenforceable-worker', { provider: 'out-of-process', toolFilter }))
+        .rejects.toMatchObject({ code: 'TEAM_TOOL_FILTER_UNSUPPORTED' })
+    }
+    expect(prepareContinuable).not.toHaveBeenCalled()
+    expect(start).not.toHaveBeenCalled()
+    // Refused before the roster recorded anything: no member row, durable or live.
+    expect(ctx.agentTeams.listMembers(lead).map(row => row.name)).toEqual(['lead'])
+    expect(durable(lead).members).toEqual([])
   })
 })
 
